@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
 #ifdef __linux__
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -11,6 +12,9 @@
 #include <ws2tcpip.h>
 #endif // WIN32
 #include <thread>
+#include <vector>
+#include <mutex>
+#include <algorithm>
 
 #ifdef WIN32
 void myerror(const char* msg) { fprintf(stderr, "%s %lu\n", msg, GetLastError()); }
@@ -23,13 +27,15 @@ void usage() {
 #include "../version.txt"
    );
 	printf("\n");
-	printf("syntax: echo-server <port> [-e]\n");
+	printf("syntax: echo-server <port> [-e [-b]]\n");
 	printf("  -e : echo\n");
-	printf("sample: echo-server 1234 -e\n");
+	printf("  -b : broadcast (requires -e)\n");
+	printf("sample: echo-server 1234 -e -b\n");
 }
 
 struct Param {
 	bool echo{false};
+	bool broadcast{false};
 	uint16_t port{0};
 
 	bool parse(int argc, char* argv[]) {
@@ -40,11 +46,24 @@ struct Param {
 				continue;
 			}
 
+			if (strcmp(argv[i], "-b") == 0) {
+				broadcast = true;
+				i++;
+				continue;
+			}
+
 			if (i < argc) port = atoi(argv[i++]);
+		}
+		if (broadcast && !echo) {
+			fprintf(stderr, "-b requires -e\n");
+			return false;
 		}
 		return port != 0;
 	}
 } param;
+
+std::vector<int> clients;
+std::mutex clients_mutex;
 
 void recvThread(int sd) {
 	printf("connected\n");
@@ -62,16 +81,27 @@ void recvThread(int sd) {
 		printf("%s", buf);
 		fflush(stdout);
 		if (param.echo) {
-			res = ::send(sd, buf, res, 0);
-			if (res == 0 || res == -1) {
-				fprintf(stderr, "send return %zd", res);
-				myerror(" ");
-				break;
+			if (param.broadcast) {
+				std::lock_guard<std::mutex> lock(clients_mutex);
+				for (int cli : clients) {
+					::send(cli, buf, res, 0);
+				}
+			} else {
+				ssize_t r = ::send(sd, buf, res, 0);
+				if (r == 0 || r == -1) {
+					fprintf(stderr, "send return %zd", r);
+					myerror(" ");
+					break;
+				}
 			}
 		}
 	}
 	printf("disconnected\n");
 	fflush(stdout);
+	{
+		std::lock_guard<std::mutex> lock(clients_mutex);
+		clients.erase(std::remove(clients.begin(), clients.end(), sd), clients.end());
+	}
 	::close(sd);
 }
 
@@ -80,6 +110,8 @@ int main(int argc, char* argv[]) {
 		usage();
 		return -1;
 	}
+
+	signal(SIGPIPE, SIG_IGN);
 
 #ifdef WIN32
 	WSAData wsaData;
@@ -143,6 +175,11 @@ int main(int argc, char* argv[]) {
 		if (newsd == -1) {
 			myerror("accept");
 			break;
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(clients_mutex);
+			clients.push_back(newsd);
 		}
 
 		std::thread* t = new std::thread(recvThread, newsd);
