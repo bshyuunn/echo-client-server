@@ -24,60 +24,18 @@ void usage() {
 #include "../version.txt"
 	);
 	printf("\n");
-	printf("syntax: echo-client <ip> <port> [-si <src ip>] [-sp <src port>] [-kaidle <keepalive idle> -kaintv <keepalive interval> -kacnt <keepalive count>]\n");
+	printf("syntax: echo-client <ip> <port>\n");
 	printf("sample: echo-client 127.0.0.1 1234\n");
 }
 
 struct Param {
 	char* ip{nullptr};
 	char* port{nullptr};
-	uint32_t srcIp{0};
-	uint16_t srcPort{0};
-	struct KeepAlive {
-		int idle_{0};
-		int interval_{1};
-		int count_{10};
-	} keepAlive_;
 
 	bool parse(int argc, char* argv[]) {
 		for (int i = 1; i < argc;) {
-			if (strcmp(argv[i], "-si") == 0) {
-				int res = inet_pton(AF_INET, argv[i + 1], &srcIp);
-				switch (res) {
-					case 1: break;
-					case 0: fprintf(stderr, "not a valid network address\n"); return false;
-					case -1: myerror("inet_pton"); return false;
-				}
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-sp") == 0) {
-				srcPort = atoi(argv[i + 1]);
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-kaidle") == 0) {
-				keepAlive_.idle_ = atoi(argv[i + 1]);
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-kaintv") == 0) {
-				keepAlive_.interval_ = atoi(argv[i + 1]);
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-kacnt") == 0) {
-				keepAlive_.count_ = atoi(argv[i + 1]);
-				i += 2;
-				continue;
-			}
-
 			ip = argv[i++];
-			if (i < argc) port =argv[i++];
+			if (i < argc) port = argv[i++];
 		}
 		return (ip != nullptr) && (port != nullptr);
 	}
@@ -104,14 +62,6 @@ void recvThread(int sd) {
 	::close(sd);
 	exit(0);
 }
-
-#ifdef WIN32
-// declared in w2ipdef.h
-#define TCP_KEEPALIVE       	 3
-#define TCP_KEEPCNT              16
-#define TCP_KEEPIDLE             TCP_KEEPALIVE
-#define TCP_KEEPINTVL            17
-#endif // WIN32
 
 int main(int argc, char* argv[]) {
 	if (!param.parse(argc, argv)) {
@@ -172,54 +122,12 @@ int main(int argc, char* argv[]) {
 #endif // __linux
 
 	//
-	// bind
-	//
-	if (param.srcIp != 0 || param.srcPort != 0) {
-		struct sockaddr_in addr;
-		addr.sin_family = AF_INET;
-		addr.sin_addr.s_addr = param.srcIp;
-		addr.sin_port = htons(param.srcPort);
-
-		ssize_t res = ::bind(sd, (struct sockaddr *)&addr, sizeof(addr));
-		if (res == -1) {
-			myerror("bind");
-			return -1;
-		}
-	}
-
-	//
 	// connect
 	//
 	{
 		int res = ::connect(sd, ai->ai_addr, ai->ai_addrlen);
 		if (res == -1) {
 			myerror("connect");
-			return -1;
-		}
-	}
-
-	//
-	// keepalive
-	//
-	if (param.keepAlive_.idle_ != 0) {
-		int optval = 1;
-		if (setsockopt(sd, SOL_SOCKET, SO_KEEPALIVE, (const char*)&optval, sizeof(int)) < 0) {
-			myerror("setsockopt(SO_KEEPALIVE)");
-			return -1;
-		}
-
-		if (setsockopt(sd, IPPROTO_TCP, TCP_KEEPIDLE, (const char*)&param.keepAlive_.idle_, sizeof(int)) < 0) {
-			myerror("setsockopt(TCP_KEEPIDLE)");
-			return -1;
-		}
-
-		if (setsockopt(sd, IPPROTO_TCP, TCP_KEEPINTVL, (const char*)&param.keepAlive_.interval_, sizeof(int)) < 0) {
-			myerror("setsockopt(TCP_KEEPINTVL)");
-			return -1;
-		}
-
-		if (setsockopt(sd, IPPROTO_TCP, TCP_KEEPCNT, (const char*)&param.keepAlive_.count_, sizeof(int)) < 0) {
-			myerror("setsockopt(TCP_KEEPCNT)");
 			return -1;
 		}
 	}

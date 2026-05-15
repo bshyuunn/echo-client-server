@@ -23,7 +23,7 @@ void usage() {
 #include "../version.txt"
    );
 	printf("\n");
-	printf("syntax: echo-server <port> [-e] [-si <src ip>] [-kaidle <keepalive idle> -kaintv <keepalive interval> -kacnt <keepalive count>]\n");
+	printf("syntax: echo-server <port> [-e]\n");
 	printf("  -e : echo\n");
 	printf("sample: echo-server 1234 -e\n");
 }
@@ -31,47 +31,12 @@ void usage() {
 struct Param {
 	bool echo{false};
 	uint16_t port{0};
-	uint32_t srcIp{0};
-	struct KeepAlive {
-		int idle_{0};
-		int interval_{1};
-		int count_{10};
-	} keepAlive_;
 
 	bool parse(int argc, char* argv[]) {
 		for (int i = 1; i < argc;) {
 			if (strcmp(argv[i], "-e") == 0) {
 				echo = true;
 				i++;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-si") == 0) {
-				int res = inet_pton(AF_INET, argv[i + 1], &srcIp);
-				switch (res) {
-					case 1: break;
-					case 0: fprintf(stderr, "not a valid network address\n"); return false;
-					case -1: myerror("inet_pton"); return false;
-				}
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-kaidle") == 0) {
-				keepAlive_.idle_ = atoi(argv[i + 1]);
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-kaintv") == 0) {
-				keepAlive_.interval_ = atoi(argv[i + 1]);
-				i += 2;
-				continue;
-			}
-
-			if (strcmp(argv[i], "-kacnt") == 0) {
-				keepAlive_.count_ = atoi(argv[i + 1]);
-				i += 2;
 				continue;
 			}
 
@@ -109,14 +74,6 @@ void recvThread(int sd) {
 	fflush(stdout);
 	::close(sd);
 }
-
-#ifdef WIN32
-// declared in w2ipdef.h
-#define TCP_KEEPALIVE       	 3
-#define TCP_KEEPCNT              16
-#define TCP_KEEPIDLE             TCP_KEEPALIVE
-#define TCP_KEEPINTVL            17
-#endif // WIN32
 
 int main(int argc, char* argv[]) {
 	if (!param.parse(argc, argv)) {
@@ -158,7 +115,7 @@ int main(int argc, char* argv[]) {
 	{
 		struct sockaddr_in addr;
 		addr.sin_family = AF_INET;
-		addr.sin_addr.s_addr = param.srcIp;
+		addr.sin_addr.s_addr = htonl(INADDR_ANY);
 		addr.sin_port = htons(param.port);
 
 		ssize_t res = ::bind(sd, (struct sockaddr *)&addr, sizeof(addr));
@@ -186,32 +143,6 @@ int main(int argc, char* argv[]) {
 		if (newsd == -1) {
 			myerror("accept");
 			break;
-		}
-
-		//
-		// keepalive
-		//
-		if (param.keepAlive_.idle_ != 0) {
-			int optval = 1;
-			if (setsockopt(newsd, SOL_SOCKET, SO_KEEPALIVE, (const char*)&optval, sizeof(int)) < 0) {
-				myerror("setsockopt(SO_KEEPALIVE)");
-				return -1;
-			}
-
-			if (setsockopt(newsd, IPPROTO_TCP, TCP_KEEPIDLE, (const char*)&param.keepAlive_.idle_, sizeof(int)) < 0) {
-				myerror("setsockopt(TCP_KEEPIDLE)");
-				return -1;
-			}
-
-			if (setsockopt(newsd, IPPROTO_TCP, TCP_KEEPINTVL, (const char*)&param.keepAlive_.interval_, sizeof(int)) < 0) {
-				myerror("setsockopt(TCP_KEEPINTVL)");
-				return -1;
-			}
-
-			if (setsockopt(newsd, IPPROTO_TCP, TCP_KEEPCNT, (const char*)&param.keepAlive_.count_, sizeof(int)) < 0) {
-				myerror("setsockopt(TCP_KEEPCNT)");
-				return -1;
-			}
 		}
 
 		std::thread* t = new std::thread(recvThread, newsd);
