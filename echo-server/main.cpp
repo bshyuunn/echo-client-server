@@ -19,13 +19,13 @@ void myerror(const char* msg) { fprintf(stderr, "%s %s %d\n", msg, strerror(errn
 #endif
 
 void usage() {
-	printf("tcp server %s\n",
+	printf("echo-server %s\n",
 #include "../version.txt"
    );
 	printf("\n");
-	printf("syntax: ts <port> [-e] [-si <src ip>] [-kaidle <keepalive idle> -kaintv <keepalive interval> -kacnt <keepalive count>]\n");
+	printf("syntax: echo-server <port> [-e] [-si <src ip>] [-kaidle <keepalive idle> -kaintv <keepalive interval> -kacnt <keepalive count>]\n");
 	printf("  -e : echo\n");
-	printf("sample: ts 1234 -kidle 60\n");
+	printf("sample: echo-server 1234 -e\n");
 }
 
 struct Param {

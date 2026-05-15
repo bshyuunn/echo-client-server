@@ -1,4 +1,4 @@
-TARGET=../bin/uc
+TARGET=../bin/echo-client
 CPPFLAGS+=-Wall -O2
 ifdef ANDROID_NDK_ROOT
 LDFLAGS+=-static-libstdc++
@@ -8,12 +8,12 @@ LDLIBS+=-pthread
 
 all: $(TARGET)
 
-$(TARGET): uc.o
+$(TARGET): main.o
 	$(LINK.cpp) $^ $(LOADLIBES) $(LDLIBS) -o $@
 ifdef ANDROID_NDK_ROOT
 	termux-elf-cleaner --api-level 23 $(TARGET)
 	llvm-strip $(TARGET)
-endif	
+endif
 
 clean:
 	rm -f $(TARGET) *.o
